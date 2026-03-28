@@ -1,0 +1,16 @@
+# Build output
+build/dist/
+build/build/
+build/installer/
+build/*.manifest
+build/*.spec.bak
+__pycache__/
+*.pyc
+
+# Runtime files
+whisper_level.txt
+whisper_result.txt
+
+# IDE
+.vscode/
+.idea/

@@ -14,6 +14,13 @@ import threading
 import sys
 import io
 
+
+def get_app_dir():
+    """Get the application directory (works both as script and PyInstaller exe)."""
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return get_app_dir()
+
 # Add NVIDIA CUDA DLLs to PATH before importing anything that needs them
 try:
     import nvidia.cublas
@@ -90,7 +97,7 @@ def load_model():
     print("Model loaded and ready!")
 
 
-LEVEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whisper_level.txt")
+LEVEL_FILE = os.path.join(get_app_dir(), "whisper_level.txt")
 # Pre-open level file handle to avoid open/close overhead every callback
 _level_fd = None
 _last_level_write = 0.0
@@ -276,7 +283,7 @@ def handle_client(conn, addr):
                     force_lang = "en" if cmd == "STOP_EN" else None
                     text = stop_and_transcribe(force_language=force_lang)
                     # Write result to file for non-blocking AHK pickup
-                    result_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whisper_result.txt")
+                    result_path = os.path.join(get_app_dir(), "whisper_result.txt")
                     with open(result_path, "w", encoding="utf-8") as f:
                         f.write(text)
                     response = f"TEXT:{text}\n"

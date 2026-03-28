@@ -1208,16 +1208,22 @@ class Whisper {
     static connected := false
 
     static LaunchServer() {
+        ; Try compiled exe first, fall back to Python script
+        whisperExe := A_ScriptDir "\whisper_server\whisper_server.exe"
         pythonScript := A_ScriptDir "\whisper_server.py"
-        if !FileExist(pythonScript) {
-            MsgBox("whisper_server.py not found in " A_ScriptDir, "CouchPotato — Error")
+        if FileExist(whisperExe)
+            serverCmd := '"' whisperExe '"'
+        else if FileExist(pythonScript)
+            serverCmd := 'pythonw "' pythonScript '"'
+        else {
+            MsgBox("Whisper server not found in " A_ScriptDir, "CouchPotato — Error")
             return false
         }
 
         ToolTip("Loading Whisper model...`nThis may take a moment on first run.")
 
-        ; Launch Python server hidden
-        Run('pythonw "' pythonScript '"',, "Hide", &pid)
+        ; Launch server hidden
+        Run(serverCmd,, "Hide", &pid)
         Whisper.pid := pid
 
         ; Wait for server to be ready (try connecting for up to 120 seconds)
@@ -1390,11 +1396,6 @@ A_TrayMenu.Add("Reload", (*) => Reload())
 A_TrayMenu.Add("Exit", (*) => (Whisper.Shutdown(), ExitApp()))
 ToolTip("CouchPotato started (XInput)`nController index: " Config.UserIndex "`nLoading Whisper...")
 
-; Launch ZoomLens as separate process
-zoomScript := A_ScriptDir "\ZoomLens.ahk"
-if FileExist(zoomScript)
-    Run('"' A_AhkPath '" "' zoomScript '"',, "Hide")
-
 ; Launch Whisper server
 Whisper.LaunchServer()
 
@@ -1402,9 +1403,6 @@ Whisper.LaunchServer()
 OnExit(ShutdownAll)
 ShutdownAll(*) {
     Whisper.Shutdown()
-    ; Close ZoomLens
-    DetectHiddenWindows(true)
-    try WinClose(A_ScriptDir "\ZoomLens.ahk ahk_class AutoHotkey")
 }
 
 SetTimer(MainLoop, Config.PollRate)
@@ -1580,6 +1578,13 @@ MainLoop() {
 ; ============================================================
 BtnPressed(current, mask) {
     return (current & mask) != 0 && (State.PrevButtons & mask) = 0
+}
+
+RunMediaControl(action) {
+    if FileExist(A_ScriptDir "\media_control.exe")
+        Run('"' A_ScriptDir '\media_control.exe" ' action,, "Hide")
+    else
+        Run('pythonw "' A_ScriptDir '\media_control.py" ' action,, "Hide")
 }
 
 BtnHeld(current, mask) {
@@ -1812,26 +1817,28 @@ DPadAction(dpad, l1Held) {
     }
 
     if l1Held {
-        mediaScript := A_ScriptDir "\media_control.py"
+        mediaScript := FileExist(A_ScriptDir "\media_control.exe")
+            ? ('"' A_ScriptDir '\media_control.exe"')
+            : ('pythonw "' A_ScriptDir '\media_control.py"')
         if (dpad & XINPUT.DPAD_UP) {
             ToolTip("L1+UP: Volume Up")
             SetTimer(() => ToolTip(), -1000)
-            Run('pythonw -c "import ctypes; ctypes.windll.user32.keybd_event(0xAF,0,0,0); ctypes.windll.user32.keybd_event(0xAF,0,2,0)"',, "Hide")
+            Send("{Volume_Up}")
         }
         if (dpad & XINPUT.DPAD_DOWN) {
             ToolTip("L1+DOWN: Volume Down")
             SetTimer(() => ToolTip(), -1000)
-            Run('pythonw -c "import ctypes; ctypes.windll.user32.keybd_event(0xAE,0,0,0); ctypes.windll.user32.keybd_event(0xAE,0,2,0)"',, "Hide")
+            Send("{Volume_Down}")
         }
         if (dpad & XINPUT.DPAD_LEFT) {
             ToolTip("L1+LEFT: Prev Track")
             SetTimer(() => ToolTip(), -1000)
-            Run('pythonw "' mediaScript '" prev',, "Hide")
+            Run(mediaScript ' prev',, "Hide")
         }
         if (dpad & XINPUT.DPAD_RIGHT) {
             ToolTip("L1+RIGHT: Next Track")
             SetTimer(() => ToolTip(), -1000)
-            Run('pythonw "' mediaScript '" next',, "Hide")
+            Run(mediaScript ' next',, "Hide")
         }
         return
     } else {
@@ -2168,13 +2175,13 @@ ExecuteVoiceCommand(text) {
         Run("discord:")
     else if RegExMatch(cmd, "^(open |launch |start )?(explorer|file ?manager|files)$")
         Run("explorer.exe")
-    ; Media controls (via Python — bypasses phantom keys entirely)
+    ; Media controls (via compiled exe or Python fallback)
     else if RegExMatch(cmd, "^(play|pause|paus|play pause|spela|pausa)$")
-        Run('pythonw "' A_ScriptDir '\media_control.py" play',, "Hide")
+        RunMediaControl("play")
     else if RegExMatch(cmd, "^(next|next track|skip|nästa|nästa låt)$")
-        Run('pythonw "' A_ScriptDir '\media_control.py" next',, "Hide")
+        RunMediaControl("next")
     else if RegExMatch(cmd, "^(previous|previous track|go back|förra|förra låten|tillbaka)$")
-        Run('pythonw "' A_ScriptDir '\media_control.py" prev',, "Hide")
+        RunMediaControl("prev")
     else if RegExMatch(cmd, "^(mute|unmute)$")
         CleanSend("{Volume_Mute}")
     else if RegExMatch(cmd, "^(volume up|louder)$")

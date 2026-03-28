@@ -1,3 +1,8 @@
+# Runtime dependencies
 faster-whisper
 sounddevice
 numpy
+huggingface_hub
+
+# Build dependencies (install separately for building)
+# pyinstaller
