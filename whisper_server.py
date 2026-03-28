@@ -16,10 +16,14 @@ import io
 
 
 def get_app_dir():
-    """Get the application directory (works both as script and PyInstaller exe)."""
+    """Get the application directory (works both as script and PyInstaller exe).
+    If --appdir is passed, use that instead (for when exe is in a subfolder)."""
+    for i, arg in enumerate(sys.argv):
+        if arg == '--appdir' and i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
     if getattr(sys, 'frozen', False):
         return os.path.dirname(sys.executable)
-    return get_app_dir()
+    return os.path.dirname(os.path.abspath(__file__))
 
 # Add NVIDIA CUDA DLLs to PATH before importing anything that needs them
 try:

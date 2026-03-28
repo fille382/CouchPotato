@@ -1208,11 +1208,11 @@ class Whisper {
     static connected := false
 
     static LaunchServer() {
-        ; Try compiled exe first, fall back to Python script
-        whisperExe := A_ScriptDir "\whisper_server\whisper_server.exe"
+        ; Try bundled Python first, then system pythonw
         pythonScript := A_ScriptDir "\whisper_server.py"
-        if FileExist(whisperExe)
-            serverCmd := '"' whisperExe '"'
+        bundledPython := A_ScriptDir "\python\pythonw.exe"
+        if FileExist(pythonScript) && FileExist(bundledPython)
+            serverCmd := '"' bundledPython '" "' pythonScript '"'
         else if FileExist(pythonScript)
             serverCmd := 'pythonw "' pythonScript '"'
         else {
@@ -1344,8 +1344,8 @@ class Whisper {
         if !Whisper.connected
             return ""
         Whisper._Send("STOP`n")
-        ; Wait for transcription (can take a while)
-        resp := Whisper._ReadLine(30000)
+        ; Wait for transcription (8s max — avoid locking BT mic in HFP mode)
+        resp := Whisper._ReadLine(8000)
         if (SubStr(resp, 1, 5) = "TEXT:")
             return SubStr(resp, 6)
         return ""
