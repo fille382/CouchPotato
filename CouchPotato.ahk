@@ -1369,9 +1369,112 @@ DllCall("Ws2_32\WSAStartup", "UShort", 0x0202, "Ptr", Buffer(400, 0), "Int")
 ; ============================================================
 XI.Init()
 
-testState := XI.GetState(Config.UserIndex)
-if !testState.connected {
-    MsgBox("No XInput controller found on index " Config.UserIndex "!", "CouchPotato — Error")
+; ============================================================
+;  HidHide — auto-configure controller hiding
+; ============================================================
+global g_HidHideCLI := ""
+
+HidHide_FindCLI() {
+    ; Check registry for install path
+    try {
+        regPath := RegRead("HKLM\SOFTWARE\Nefarius Software Solutions e.U.\HidHide", "Path")
+        cli := regPath "\x64\HidHideCLI.exe"
+        if FileExist(cli)
+            return cli
+    }
+    ; Fallback paths
+    for path in ["C:\Program Files\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe"
+                , A_ScriptDir "\HidHideCLI.exe"] {
+        if FileExist(path)
+            return path
+    }
+    return ""
+}
+
+HidHide_Setup() {
+    global g_HidHideCLI
+    g_HidHideCLI := HidHide_FindCLI()
+    if (g_HidHideCLI = "") {
+        ; HidHide not installed — show tip but continue
+        ToolTip("Tip: Install HidHide for best experience`n(prevents controller from navigating Windows UI)")
+        SetTimer(() => ToolTip(), -5000)
+        return false
+    }
+
+    cli := g_HidHideCLI
+
+    ; Whitelist our own exe (compiled or interpreter)
+    myExe := A_IsCompiled ? A_ScriptFullPath : A_AhkPath
+    RunWait('"' cli '" --app-reg "' myExe '"',, "Hide")
+
+    ; Also whitelist AutoHotkey if running as script (dev mode)
+    if !A_IsCompiled {
+        ahkDir := "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+        if FileExist(ahkDir)
+            RunWait('"' cli '" --app-reg "' ahkDir '"',, "Hide")
+    }
+
+    ; Find and hide all present gaming devices
+    try {
+        devOutput := ""
+        RunWait(A_ComSpec ' /c ""' cli '" --dev-gaming > "' A_Temp '\hh_devices.txt""',, "Hide")
+        devJson := FileRead(A_Temp "\hh_devices.txt", "UTF-8")
+        ; Parse device instance paths from JSON (simple regex — no JSON library needed)
+        pos := 1
+        while (pos := RegExMatch(devJson, '"deviceInstancePath"\s*:\s*"([^"]+)"', &m, pos)) {
+            devicePath := m[1]
+            ; Only hide present gaming devices
+            if InStr(devJson, '"present" : true', false, pos - 200) && InStr(devJson, '"gamingDevice" : true', false, pos - 200) {
+                RunWait('"' cli '" --dev-hide "' devicePath '"',, "Hide")
+            }
+            pos += m.Len
+        }
+    }
+
+    ; Enable cloaking
+    RunWait('"' cli '" --cloak-on',, "Hide")
+    return true
+}
+
+HidHide_Cleanup() {
+    global g_HidHideCLI
+    if (g_HidHideCLI = "")
+        return
+    ; Disable cloaking so other apps (games) can see the controller
+    try Run('"' g_HidHideCLI '" --cloak-off',, "Hide")
+}
+
+HidHide_CloakOn() {
+    global g_HidHideCLI
+    if (g_HidHideCLI = "")
+        return
+    try Run('"' g_HidHideCLI '" --cloak-on',, "Hide")
+}
+
+HidHide_CloakOff() {
+    global g_HidHideCLI
+    if (g_HidHideCLI = "")
+        return
+    try Run('"' g_HidHideCLI '" --cloak-off',, "Hide")
+}
+
+; Run HidHide setup before looking for controller
+HidHide_Setup()
+
+; Wait up to 10 seconds for controller to connect
+ToolTip("Waiting for controller...")
+controllerFound := false
+loop 100 {
+    testState := XI.GetState(Config.UserIndex)
+    if testState.connected {
+        controllerFound := true
+        break
+    }
+    Sleep(100)
+}
+ToolTip()
+if !controllerFound {
+    MsgBox("No XInput controller found on index " Config.UserIndex "!`n`nMake sure your controller is connected.", "CouchPotato — Error")
     ExitApp()
 }
 
@@ -1402,6 +1505,7 @@ Whisper.LaunchServer()
 ; Clean up on exit
 OnExit(ShutdownAll)
 ShutdownAll(*) {
+    HidHide_Cleanup()
     Whisper.Shutdown()
 }
 
@@ -1461,6 +1565,7 @@ GameDetection() {
         ; Game detected — auto-pause
         State.GamePaused := true
         State.Active := false
+        HidHide_CloakOff()  ; Let the game see the controller
         ToolTip("CouchPotato AUTO-PAUSED (game detected)")
         SetTimer(() => ToolTip(), -3000)
         ; Release any held buttons
@@ -1479,6 +1584,7 @@ GameDetection() {
         HUD.Hide()
     } else if (!gameRunning && State.GamePaused) {
         ; Game exited — auto-resume
+        HidHide_CloakOn()  ; Hide controller from Windows again
         State.GamePaused := false
         State.Active := true
         ToolTip("CouchPotato RESUMED")

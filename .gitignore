@@ -20,3 +20,4 @@ build/python_embed/
 build/python-embed.zip
 build/*.spec
 !build/whisper_server.spec
+build/deps/
